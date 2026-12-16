@@ -30,6 +30,10 @@ public interface IConnectionManager
     ConnectionDetails? CurrentConnectionDetails { get; }
     IConnectionIntent? CurrentConnectionIntent { get; }
 
+    bool IsRandomizerActive { get; }
+    void StartRandomizer(int minutes);
+    void StopRandomizer();
+
     bool IsDisconnected { get; }
     bool IsConnecting { get; }
     bool IsConnected { get; }

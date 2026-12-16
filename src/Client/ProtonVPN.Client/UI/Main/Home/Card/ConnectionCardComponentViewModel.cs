@@ -158,6 +158,8 @@ public partial class ConnectionCardComponentViewModel : ActivatableViewModelBase
 
     public bool IsConnected => CurrentConnectionStatus == ConnectionStatus.Connected;
 
+    public bool IsRandomizerActive => _connectionManager.IsRandomizerActive;
+
     public bool IsFreeUser => !_settings.VpnPlan.IsPaid;
 
     public bool IsFreeConnectionsTaglineVisible => IsFreeUser && !IsConnected;
@@ -305,6 +307,7 @@ public partial class ConnectionCardComponentViewModel : ActivatableViewModelBase
     protected override void OnActivated()
     {
         base.OnActivated();
+        OnPropertyChanged(nameof(IsRandomizerActive));
 
         InvalidateConnectionStatus();
         InvalidateConnectionIntent();
@@ -320,6 +323,18 @@ public partial class ConnectionCardComponentViewModel : ActivatableViewModelBase
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(SmartRoutingLabel));
+    }
+
+    public void StartRandomizer(int minutes)
+    {
+        _connectionManager.StartRandomizer(minutes);
+        OnPropertyChanged(nameof(IsRandomizerActive));
+    }
+
+    public void StopRandomizer()
+    {
+        _connectionManager.StopRandomizer();
+        OnPropertyChanged(nameof(IsRandomizerActive));
     }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]

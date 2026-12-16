@@ -243,6 +243,21 @@ along with ProtonVPN.  If not, see <https://www.gnu.org/licenses/>.
 
         </controls:UniformGrid>
 
+        <Button x:Name="RandomizerButton"
+                Width="{StaticResource MinButtonSpaceWidth}"
+                Margin="0,20,0,0"
+                HorizontalAlignment="Center"
+                AutomationProperties.AutomationId="RandomizerButton"
+                Click="OnRandomizerClick"
+                Style="{StaticResource LargeSecondaryButtonStyle}"
+                Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE73E;" FontSize="14"
+                          Visibility="{x:Bind ViewModel.IsRandomizerActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Text="Randomizer" />
+            </StackPanel>
+        </Button>
+
         <feedback:ConnectionFeedbackComponentView HorizontalAlignment="Center"
                                                   Visibility="{x:Bind UpsellViewModel.IsBannerVisible, Converter={StaticResource NotBooleanToVisibilityConverter}}" />
         

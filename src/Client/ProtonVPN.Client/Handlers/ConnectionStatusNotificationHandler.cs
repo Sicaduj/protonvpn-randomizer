@@ -40,10 +40,10 @@ public class ConnectionStatusNotificationHandler : IHandler,
         switch (message.ConnectionStatus)
         {
             case ConnectionStatus.Disconnected:
-                _connectionStatusNotificationSender.SendDisconnectedNotification();
+                _connectionStatusNotificationSender.SendDisconnectedNotification(message.IsRandomizerSwitch);
                 break;
             case ConnectionStatus.Connected:
-                _connectionStatusNotificationSender.SendConnectedNotification();
+                _connectionStatusNotificationSender.SendConnectedNotification(message.IsRandomizerSwitch);
                 break;
             default:
                 // Only notify on connected and disconnected status changes.

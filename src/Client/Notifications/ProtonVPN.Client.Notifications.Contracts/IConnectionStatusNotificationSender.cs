@@ -21,7 +21,7 @@ namespace ProtonVPN.Client.Notifications.Contracts;
 
 public interface IConnectionStatusNotificationSender
 {
-    void SendConnectedNotification();
+    void SendConnectedNotification(bool suppress = false);
 
-    void SendDisconnectedNotification();
+    void SendDisconnectedNotification(bool suppress = false);
 }

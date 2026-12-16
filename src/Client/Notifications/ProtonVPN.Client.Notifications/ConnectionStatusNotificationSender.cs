@@ -65,19 +65,19 @@ public class ConnectionStatusNotificationSender : NotificationSenderBase, IConne
         _configuration = configuration;
     }
 
-    public void SendConnectedNotification()
+    public void SendConnectedNotification(bool suppress = false)
     {
-        SendNotification(ConnectionStatus.Connected);
+        SendNotification(ConnectionStatus.Connected, suppress);
     }
 
-    public void SendDisconnectedNotification()
+    public void SendDisconnectedNotification(bool suppress = false)
     {
-        SendNotification(ConnectionStatus.Disconnected);
+        SendNotification(ConnectionStatus.Disconnected, suppress);
     }
 
-    private void SendNotification(ConnectionStatus currentStatus)
+    private void SendNotification(ConnectionStatus currentStatus, bool suppress)
     {
-        if (_isMainWindowVisible || _guestHoleManager.IsActive || !IsToNotify(currentStatus))
+        if (suppress || _isMainWindowVisible || _guestHoleManager.IsActive || !IsToNotify(currentStatus))
         {
             _lastStatus = currentStatus;
             return;

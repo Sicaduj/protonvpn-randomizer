@@ -17,6 +17,7 @@
  * along with ProtonVPN.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using ProtonVPN.Client.Core.Bases;
@@ -34,6 +35,12 @@ public sealed partial class ConnectionCardComponentView : IContextAware
     {
         get => (HorizontalAlignment)GetValue(ButtonsAlignmentProperty);
         set => SetValue(ButtonsAlignmentProperty, value);
+    }
+
+    public Visibility RandomizerVisibility
+    {
+        get => RandomizerButton.Visibility;
+        set => RandomizerButton.Visibility = value;
     }
 
     public ConnectionCardComponentViewModel ViewModel { get; }
@@ -64,6 +71,50 @@ public sealed partial class ConnectionCardComponentView : IContextAware
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.Deactivate();
+    }
+
+    private async void OnRandomizerClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsRandomizerActive)
+        {
+            ViewModel.StopRandomizer();
+            return;
+        }
+
+        TextBox input = new()
+        {
+            Header = new TextBlock
+            {
+                Text = "How many minutes between each connection switch?",
+                TextWrapping = TextWrapping.Wrap
+            },
+            PlaceholderText = "Enter a positive whole number",
+            IsEnabled = !ViewModel.IsFreeUser,
+            Description = ViewModel.IsFreeUser ? "Selecting a specific US server requires a paid VPN plan." : null
+        };
+        ContentDialog dialog = new()
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "Randomizer",
+            Content = input,
+            PrimaryButtonText = "Start",
+            CloseButtonText = ViewModel.Localizer.Get("Common_Actions_Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+
+        int X = 0;
+        input.TextChanged += (_, _) =>
+        {
+            dialog.IsPrimaryButtonEnabled = int.TryParse(input.Text, NumberStyles.None, CultureInfo.InvariantCulture, out X)
+                && X > 0;
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && X > 0 && IsLoaded)
+        {
+            ViewModel.StartRandomizer(X);
+        }
     }
 
     private void OnButtonIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)

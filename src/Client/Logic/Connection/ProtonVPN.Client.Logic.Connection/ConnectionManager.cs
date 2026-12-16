@@ -53,7 +53,8 @@ using VpnProtocol = ProtonVPN.Common.Core.Networking.VpnProtocol;
 
 namespace ProtonVPN.Client.Logic.Connection;
 
-public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector,
+public partial class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector,
+    IEventMessageReceiver<LoggedOutMessage>,
     IEventMessageReceiver<ConnectionDetailsIpcEntity>,
     IEventMessageReceiver<ConnectionCertificateUpdatedMessage>,
     IEventMessageReceiver<GuestHoleStatusChangedMessage>
@@ -120,7 +121,8 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
         IGuestHoleDisconnectionRequestCreator guestHoleDisconnectionRequestCreator,
         IConnectionStatisticalEventsManager statisticalEventManager,
         IConnectionKeyManager connectionKeyManager,
-        IServersUpdater serversUpdater)
+        IServersUpdater serversUpdater,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _settings = settings;
@@ -138,12 +140,14 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
         _statisticalEventManager = statisticalEventManager;
         _connectionKeyManager = connectionKeyManager;
         _serversUpdater = serversUpdater;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task ConnectAsync(
         VpnTriggerDimension connectionTrigger,
         IConnectionIntent? connectionIntent = null)
     {
+        CompleteRandomizerSwitch();
         if (_isGuestHoleActive)
         {
             await DisconnectFromGuestHoleAsync();
@@ -220,7 +224,7 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
         {
             _logger.Error<ConnectionErrorLog>($"Failed to connect due to '{error}' error detected.");
 
-            await DisconnectAsync(VpnTriggerDimension.Auto);
+            await DisconnectCoreAsync(VpnTriggerDimension.Auto);
 
             _eventMessageSender.Send(new ConnectionErrorMessage { VpnError = error });
             return false;
@@ -268,12 +272,18 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
 
         await _serversUpdater.UpdateOverdueLoadsAsync();
 
-        ConnectionRequestIpcEntity request = await _reconnectionRequestCreator.CreateAsync(connectionIntent);
+        ConnectionRequestIpcEntity request = await _reconnectionRequestCreator.CreateAsync(_pendingSwitch?.Intent ?? connectionIntent);
 
         return await SendRequestIfValidAsync(request);
     }
 
-    public async Task DisconnectAsync(VpnTriggerDimension disconnectionTrigger)
+    public Task DisconnectAsync(VpnTriggerDimension disconnectionTrigger)
+    {
+        CompleteRandomizerSwitch();
+        return DisconnectCoreAsync(disconnectionTrigger);
+    }
+
+    private async Task DisconnectCoreAsync(VpnTriggerDimension disconnectionTrigger)
     {
         _statisticalEventManager.SetDisconnectionAttempt(disconnectionTrigger, ConnectionStatus);
 
@@ -380,6 +390,12 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
         VpnErrorTypeIpcEntity error,
         bool forceSendStatusUpdate = false)
     {
+        bool isRandomizerSwitch = _pendingSwitch is not null;
+        if (status is VpnStatusIpcEntity.Connected or VpnStatusIpcEntity.Disconnected)
+        {
+            CompleteRandomizerSwitch();
+        }
+
         if (_currentStatus == status && _currentError == error && !forceSendStatusUpdate)
         {
             return;
@@ -408,7 +424,10 @@ public class ConnectionManager : IInternalConnectionManager, IGuestHoleConnector
             ConnectionStatus,
             hasConnectionStatusChanged,
             hasInnerStatusOrErrorChanged,
-            hasConnectionIntentChanged));
+            hasConnectionIntentChanged)
+        {
+            IsRandomizerSwitch = isRandomizerSwitch
+        });
 
         _logger.Info<ConnectTriggerLog>($"[CONNECTION_PROCESS] Status updated to {ConnectionStatus}" +
             $"{(_isGuestHoleActive ? " (Guest hole)" : string.Empty)}." +
