@@ -214,7 +214,8 @@ public abstract class ConnectionRequestCreatorBase : RequestCreatorBase
 
     protected bool IsToBypassSmartServerListGenerator(IConnectionIntent connectionIntent)
     {
-        return !Settings.IsSmartReconnectEnabled ||
+        return connectionIntent is RandomizerIntent ||
+               !Settings.IsSmartReconnectEnabled ||
                connectionIntent is IConnectionProfile ||
                connectionIntent.Feature is B2BFeatureIntent ||
                connectionIntent.Location is FreeServerLocationIntent;

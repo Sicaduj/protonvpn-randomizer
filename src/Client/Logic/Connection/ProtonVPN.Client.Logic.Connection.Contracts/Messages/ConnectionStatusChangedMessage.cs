@@ -25,6 +25,7 @@ public class ConnectionStatusChangedMessage
 {
     public ConnectionStatus ConnectionStatus { get; }
 
+    public bool IsRandomizerSwitch { get; init; }
     public bool HasConnectionStatusChanged { get; }
     public bool HasInnerStatusOrErrorChanged { get; }
     public bool HasConnectionIntentChanged { get; }

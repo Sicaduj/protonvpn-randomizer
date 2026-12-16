@@ -65,6 +65,12 @@ public class ConnectionRequestCreator : ConnectionRequestCreatorBase, IConnectio
         _connectionCertificateManager = connectionCertificateManager;
     }
 
+    public IList<VpnProtocol> GetPreferredProtocols()
+    {
+        return EntityMapper.Map<VpnProtocolIpcEntity, VpnProtocol>(
+            GetPreferredProtocol(GetSettings().VpnProtocol, null));
+    }
+
     public virtual async Task<ConnectionRequestIpcEntity> CreateAsync(IConnectionIntent connectionIntent)
     {
         MainSettingsIpcEntity settings = GetSettings(connectionIntent);

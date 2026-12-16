@@ -158,7 +158,7 @@ public class ServerListGeneratorTests
         return settings;
     }
 
-    private static Server CreateServer(string id, string exitCountry)
+    internal static Server CreateServer(string id, string exitCountry)
     {
         return new Server
         {

@@ -25,7 +25,9 @@ using ProtonVPN.Client.Logic.Connection.Contracts.Messages;
 using ProtonVPN.Client.Logic.Connection.Contracts.Models.Intents;
 using ProtonVPN.Client.Logic.Connection.Contracts.Models.Intents.Features;
 using ProtonVPN.Client.Logic.Connection.Contracts.Models.Intents.Locations.Countries;
+using ProtonVPN.Client.Logic.Connection.Contracts.Models.Intents.Locations.Servers;
 using ProtonVPN.Client.Logic.Connection.Contracts.RequestCreators;
+using ProtonVPN.Client.Logic.Servers.Contracts.Models;
 using ProtonVPN.Client.Logic.Connection.GuestHole;
 using ProtonVPN.Client.Logic.Connection.Statistics;
 using ProtonVPN.Client.Logic.Servers.Contracts;
@@ -264,6 +266,125 @@ public class ConnectionManagerTest
             m => m.ConnectionStatus == ConnectionStatus.Connecting && m.HasConnectionIntentChanged));
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Randomizer_WaitsForConnectionAndSwitchesOnlyToEligibleServers(bool hasAlternative)
+    {
+        SetupStatusMapping();
+        _settings!.VpnPlan.Returns(new VpnPlan("Plus", "vpnplus", PAID_PLAN_TIER, false));
+        Server first = ServerListGeneratorTests.CreateServer("first", "US");
+        Server offline = ServerListGeneratorTests.CreateServer("offline", "US");
+        offline.Status = 0;
+        List<Server> servers = [first, offline, ServerListGeneratorTests.CreateServer("foreign", "CA")];
+        _serversLoader!.GetServers().Returns(servers);
+
+        TimeProvider clock = Substitute.For<TimeProvider>();
+        TaskCompletionSource<Action> interval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clock.CreateTimer(Arg.Any<TimerCallback>(), Arg.Any<object>(), TimeSpan.FromMinutes(7), Timeout.InfiniteTimeSpan)
+            .Returns(call =>
+            {
+                interval.TrySetResult(() => call.Arg<TimerCallback>()(call[1]));
+                return Substitute.For<ITimer>();
+            });
+
+        ConnectionManager manager = GetConnectionManager(clock);
+        try
+        {
+            manager.StartRandomizer(7);
+            manager.StartRandomizer(7);
+            await _vpnServiceCaller!.Received(1).ConnectAsync(Arg.Any<ConnectionRequestIpcEntity>());
+            Assert.AreEqual("first", ((SingleServerLocationIntent)manager.CurrentConnectionIntent!.Location).Server.Id);
+            Assert.IsFalse(interval.Task.IsCompleted);
+
+            VpnStateIpcEntity connected = GetVpnStateIpcEntity(VpnStatusIpcEntity.Connected);
+            connected.EndpointIp = first.Servers[0].EntryIp;
+            connected.Label = first.Servers[0].Label;
+            await manager.HandleAsync(connected);
+            Action expire = await interval.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            _eventMessageSender!.Received().Send(Arg.Is<ConnectionStatusChangedMessage>(
+                m => m.IsRandomizerSwitch && m.ConnectionStatus == ConnectionStatus.Connected));
+
+            if (hasAlternative)
+            {
+                servers.Add(ServerListGeneratorTests.CreateServer("second", "US"));
+            }
+
+            TaskCompletionSource switched = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _vpnServiceCaller!.ConnectAsync(Arg.Any<ConnectionRequestIpcEntity>()).Returns(_ =>
+            {
+                switched.TrySetResult();
+                return Task.CompletedTask;
+            });
+            expire();
+            await switched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.AreEqual(hasAlternative ? "second" : "first",
+                ((SingleServerLocationIntent)manager.CurrentConnectionIntent!.Location).Server.Id);
+        }
+        finally
+        {
+            manager.StopRandomizer();
+        }
+
+        Assert.IsFalse(manager.IsRandomizerActive);
+        await _vpnServiceCaller!.DidNotReceive().DisconnectAsync(Arg.Any<DisconnectionRequestIpcEntity>());
+        await manager.ConnectAsync(VpnTriggerDimension.ConnectionCard);
+        await manager.HandleAsync(GetVpnStateIpcEntity(VpnStatusIpcEntity.Disconnected));
+        _eventMessageSender!.Received().Send(Arg.Is<ConnectionStatusChangedMessage>(
+            m => !m.IsRandomizerSwitch && m.ConnectionStatus == ConnectionStatus.Disconnected));
+    }
+
+    [TestMethod]
+    public async Task Randomizer_StopDuringInterval_CancelsTimerAndLeavesConnectionAlone()
+    {
+        SetupStatusMapping();
+        _settings!.VpnPlan.Returns(new VpnPlan("Plus", "vpnplus", PAID_PLAN_TIER, false));
+        Server server = ServerListGeneratorTests.CreateServer("only", "US");
+        _serversLoader!.GetServers().Returns([server]);
+        TimeProvider clock = Substitute.For<TimeProvider>();
+        ITimer timer = Substitute.For<ITimer>();
+        TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        timer.When(t => t.Dispose()).Do(_ => disposed.TrySetResult());
+        TaskCompletionSource scheduled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clock.CreateTimer(Arg.Any<TimerCallback>(), Arg.Any<object>(), TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan)
+            .Returns(_ =>
+            {
+                scheduled.TrySetResult();
+                return timer;
+            });
+
+        ConnectionManager manager = GetConnectionManager(clock);
+        manager.StartRandomizer(2);
+        VpnStateIpcEntity connected = GetVpnStateIpcEntity(VpnStatusIpcEntity.Connected);
+        connected.EndpointIp = server.Servers[0].EntryIp;
+        connected.Label = server.Servers[0].Label;
+        await manager.HandleAsync(connected);
+        await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        manager.StopRandomizer();
+
+        Assert.IsTrue(manager.IsConnected);
+        Assert.IsFalse(manager.IsRandomizerActive);
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await _vpnServiceCaller!.Received(1).ConnectAsync(Arg.Any<ConnectionRequestIpcEntity>());
+        await _vpnServiceCaller!.DidNotReceive().DisconnectAsync(Arg.Any<DisconnectionRequestIpcEntity>());
+    }
+
+    [TestMethod]
+    public async Task Randomizer_NoEligibleServer_ReportsNoServersWithoutChangingConnection()
+    {
+        _settings!.VpnPlan.Returns(new VpnPlan("Plus", "vpnplus", PAID_PLAN_TIER, false));
+        _serversLoader!.GetServers().Returns([ServerListGeneratorTests.CreateServer("foreign", "CA")]);
+        ConnectionManager manager = GetConnectionManager();
+
+        manager.StartRandomizer(1);
+        manager.StopRandomizer();
+
+        _eventMessageSender!.Received().Send(Arg.Is<ConnectionErrorMessage>(m => m.VpnError == VpnError.NoServers));
+        await _vpnServiceCaller!.DidNotReceive().ConnectAsync(Arg.Any<ConnectionRequestIpcEntity>());
+        await _vpnServiceCaller!.DidNotReceive().DisconnectAsync(Arg.Any<DisconnectionRequestIpcEntity>());
+    }
+
     private void SetupStatusMapping()
     {
         _entityMapper!.Map<VpnStatusIpcEntity, ConnectionStatus>(Arg.Any<VpnStatusIpcEntity>())
@@ -310,7 +431,7 @@ public class ConnectionManagerTest
         };
     }
 
-    private ConnectionManager GetConnectionManager()
+    private ConnectionManager GetConnectionManager(TimeProvider? timeProvider = null)
     {
         return new(
             _logger!,
@@ -328,7 +449,7 @@ public class ConnectionManagerTest
             _guestHoleDisconnectionRequestCreator!,
             _statisticalEventManager!,
             _connectionKeyManager!,
-            _serversUpdater!);
+            _serversUpdater!, timeProvider);
     }
 
     private IConnectionIntent GetConnectionIntent(IFeatureIntent featureIntent)

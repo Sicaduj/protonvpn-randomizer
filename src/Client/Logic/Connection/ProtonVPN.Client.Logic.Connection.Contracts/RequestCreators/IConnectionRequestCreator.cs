@@ -18,11 +18,13 @@
  */
 
 using ProtonVPN.Client.Logic.Connection.Contracts.Models.Intents;
+using ProtonVPN.Common.Core.Networking;
 using ProtonVPN.ProcessCommunication.Contracts.Entities.Vpn;
 
 namespace ProtonVPN.Client.Logic.Connection.Contracts.RequestCreators;
 
 public interface IConnectionRequestCreator
 {
+    IList<VpnProtocol> GetPreferredProtocols();
     Task<ConnectionRequestIpcEntity> CreateAsync(IConnectionIntent connectionIntent);
 }
